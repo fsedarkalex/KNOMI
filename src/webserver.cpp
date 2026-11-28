@@ -64,7 +64,10 @@ class AsyncJpegStreamResponse: public AsyncAbstractResponse {
             _code = 200;
             _contentLength = 0;
             _sendContentLength = false;
-            _chunked = true;
+            // No chunked transfer encoding: the multipart boundaries already delimit frames,
+            // chunking only adds per-packet size headers/trailers. Without Content-Length the
+            // body ends when the connection closes, which the library does for snapshots.
+            _chunked = false;
             _index = 0;
             _jpg_buf_len = 0;
             _jpg_buf = NULL;

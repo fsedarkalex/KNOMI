@@ -27,8 +27,8 @@ void initCamera(void){
      config.pin_reset = RESET_GPIO_NUM;
      config.xclk_freq_hz = 40000000;
      config.pixel_format = PIXFORMAT_JPEG;
-     //config.grab_mode = CAMERA_GRAB_LATEST;
-     config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
+     // Always hand out the most recent frame instead of stale buffered ones
+     config.grab_mode = CAMERA_GRAB_LATEST;
    
      if (psramFound()) {
        short camres = atoi(knomi_config.cam_res);

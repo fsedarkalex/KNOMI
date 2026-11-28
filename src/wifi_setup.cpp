@@ -284,6 +284,9 @@ restart:
             Serial.print("sta pwd: ");
             Serial.println(knomi_config.sta_pwd);
             WiFi.setMinSecurity(knomi_config.sta_auth);
+            // Disable modem power save: with power save enabled, incoming TCP ACKs are only
+            // delivered on DTIM beacons (~100ms), which throttles the camera stream to 2-3 FPS.
+            WiFi.setSleep(false);
             wl_status_t n = WiFi.begin(knomi_config.sta_ssid, knomi_config.sta_pwd);  /*Connecting to Defined Access point*/
             wifi_status = WIFI_STATUS_CONNECTING;
             uint32_t timeout = millis() + WIFI_STA_TIMEOUT;
