@@ -103,9 +103,18 @@ String knomi_html_processor(const String& var){
         String hostname = knomi_config.hostname;
         value = hostname.isEmpty() ? "" : "value=" + hostname;
     } else if (var == "camstate") {
-        char buf[16];
-        sprintf(buf, "Error 0x%x", cam_error);
-        value = (cam_error == ESP_OK ? "OK" : (cam_error == ESP_ERR_NOT_FOUND ? "Not found" : buf));
+        if (cam_error == ESP_OK) {
+            sensor_id_t id = {};
+            id.PID = cam_pid;
+            camera_sensor_info_t *info = esp_camera_sensor_get_info(&id);
+            value = info ? String("OK (") + info->name + ")" : String("OK");
+        } else if (cam_error == ESP_ERR_NOT_FOUND) {
+            value = "Not found";
+        } else {
+            char buf[16];
+            sprintf(buf, "Error 0x%x", cam_error);
+            value = buf;
+        }
     } else if (var == "camavailable") {
         value = (cam_error == ESP_OK ? "true" : "false");
     } else  if (var == knomi_config.mode) {
