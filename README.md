@@ -36,4 +36,4 @@ You can put it into issues but I am not aiming to create an alternative firmware
 
 # Question: I am a representative of BTT. May we integrate your code changes back?
 
-Answer: Yes. A reference to OmeeeChan and me somewhere in the code comments or credits files would be appreciated.
+Answer: Yes. A reference to @OmeeeChan, @grudir and me somewhere in the code comments or credits files would be appreciated.
