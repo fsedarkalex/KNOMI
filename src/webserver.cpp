@@ -3,24 +3,14 @@
 #include <ESPmDNS.h>
 #include "esp_camera.h"
 #include "camstate.h"
+#include "camstream.h"
 #include "knomi.h"
 
 void initCamera(void);
 
 static AsyncWebServer server(SERVER_PORT);
 
-typedef struct {
-    camera_fb_t * fb;
-    size_t index;
-} camera_frame_t;
-
-#define PART_BOUNDARY "123456789000000000000987654321"
-static const char* STREAM_CONTENT_TYPE = "multipart/x-mixed-replace; boundary=" PART_BOUNDARY;
-static const char* STREAM_BOUNDARY = "\r\n--" PART_BOUNDARY "\r\n";
-static const char* STREAM_BOUNDARY_FINAL = "\r\n--" PART_BOUNDARY "--\r\n";
-static const char* STREAM_PART = "Content-Type: %s\r\nContent-Length: %u\r\n\r\n";
 static const char * JPG_CONTENT_TYPE = "image/jpeg";
-static const char * BMP_CONTENT_TYPE = "image/x-windows-bmp";
 
 const char captive_html[] PROGMEM = R"rawliteral(<html>
 <head>
@@ -49,135 +39,31 @@ public:
   }
 };
 
-class AsyncJpegStreamResponse: public AsyncAbstractResponse {
+// Serves one shared camera frame. Holds a reference on the frame until the response
+// is destroyed (sent or aborted), so the capture task never overwrites it mid-send.
+class SharedFrameResponse: public AsyncAbstractResponse {
     private:
-        camera_frame_t _frame;
-        size_t _index;
-        size_t _jpg_buf_len;
-        uint8_t * _jpg_buf;
-        uint64_t lastAsyncRequest;
-        bool _mjpeg;
-        bool _finished;
+        const camstream_frame_t *_frame;
+        size_t _pos;
     public:
-        AsyncJpegStreamResponse(bool returnMJPEG){
-            _callback = nullptr;
+        SharedFrameResponse(const camstream_frame_t *frame): _frame(frame), _pos(0) {
             _code = 200;
-            _contentLength = 0;
-            _sendContentLength = false;
-            // No chunked transfer encoding: the multipart boundaries already delimit frames,
-            // chunking only adds per-packet size headers/trailers. Without Content-Length the
-            // body ends when the connection closes, which the library does for snapshots.
+            _contentType = JPG_CONTENT_TYPE;
+            _contentLength = frame->len;
+            _sendContentLength = true;
             _chunked = false;
-            _index = 0;
-            _jpg_buf_len = 0;
-            _jpg_buf = NULL;
-            _mjpeg = returnMJPEG;
-            _finished = false;
-            lastAsyncRequest = 0;
-            memset(&_frame, 0, sizeof(camera_frame_t));
-
-            if (_mjpeg) {
-                _contentType = "multipart/x-mixed-replace; boundary=" PART_BOUNDARY;
-            } else {
-                _contentType = JPG_CONTENT_TYPE;
-            }
         }
-        ~AsyncJpegStreamResponse(){
-            if(_frame.fb){
-                if(_frame.fb->format != PIXFORMAT_JPEG){
-                    free(_jpg_buf);
-                }
-                esp_camera_fb_return(_frame.fb);
-            }
+        ~SharedFrameResponse() {
+            camstream_release(_frame);
         }
-        bool _sourceValid() const {
-            return true;
+        bool _sourceValid() const override {
+            return _frame != NULL;
         }
-        virtual size_t _fillBuffer(uint8_t *buf, size_t maxLen) override {
-            if (_finished) return 0;
-            size_t ret = _content(buf, maxLen, _index);
-            if(ret != RESPONSE_TRY_AGAIN){
-                _index += ret;
-            }
-            return ret;
-        }
-        size_t _content(uint8_t *buffer, size_t maxLen, size_t index){
-            if(!_frame.fb || _frame.index == _jpg_buf_len){
-                if(index && _frame.fb){
-                    uint64_t end = (uint64_t)micros();
-                    lastAsyncRequest = end;
-                    if(_frame.fb->format != PIXFORMAT_JPEG){
-                        free(_jpg_buf);
-                    }
-                    esp_camera_fb_return(_frame.fb);
-                    _frame.fb = NULL;
-                    _jpg_buf_len = 0;
-                    _jpg_buf = NULL;
-
-                    if (!_mjpeg) {
-                        _finished = true;
-                        return 0;
-                    }
-                }
-
-                if(_mjpeg && maxLen < (strlen(STREAM_BOUNDARY) + strlen(STREAM_PART) + strlen(JPG_CONTENT_TYPE) + 8)){
-                    return RESPONSE_TRY_AGAIN;
-                }
-
-                _frame.index = 0;
-                _frame.fb = esp_camera_fb_get();
-                if (_frame.fb == NULL) {
-                    log_e("Camera frame failed");
-                    if (_mjpeg) {
-                        size_t flen = strlen(STREAM_BOUNDARY_FINAL);
-                        memcpy(buffer, STREAM_BOUNDARY_FINAL, flen);
-                        _finished = true;
-                        return flen;
-                    }
-                    return 0;
-                }
-
-                if(_frame.fb->format != PIXFORMAT_JPEG){
-                    bool jpeg_converted = frame2jpg(_frame.fb, 100, &_jpg_buf, &_jpg_buf_len);
-                    if(!jpeg_converted){
-                        log_e("JPEG compression failed");
-                        esp_camera_fb_return(_frame.fb);
-                        _frame.fb = NULL;
-                        _jpg_buf_len = 0;
-                        _jpg_buf = NULL;
-                        return 0;
-                    }
-                } else {
-                    _jpg_buf_len = _frame.fb->len;
-                    _jpg_buf = _frame.fb->buf;
-                }
-
-                if (_mjpeg) {
-                    // ----- MJPEG header + frame -----
-                    size_t blen = strlen(STREAM_BOUNDARY);
-                    memcpy(buffer, STREAM_BOUNDARY, blen);
-                    buffer += blen;
-
-                    size_t hlen = sprintf((char *)buffer, STREAM_PART, JPG_CONTENT_TYPE, _jpg_buf_len);
-                    buffer += hlen;
-
-                    size_t copyLen = maxLen - hlen - blen;
-                    if(copyLen > _jpg_buf_len) copyLen = _jpg_buf_len;
-                    memcpy(buffer, _jpg_buf, copyLen);
-
-                    _frame.index += copyLen;
-                    return blen + hlen + copyLen;
-                }
-            }
-
-            // ----- Frame-Data -----
-            size_t available = _jpg_buf_len - _frame.index;
-            if(maxLen > available){
-                maxLen = available;
-            }
-            memcpy(buffer, _jpg_buf+_frame.index, maxLen);
-            _frame.index += maxLen;
-
+        size_t _fillBuffer(uint8_t *buf, size_t maxLen) override {
+            size_t remaining = _frame->len - _pos;
+            if (maxLen > remaining) maxLen = remaining;
+            memcpy(buf, _frame->buf + _pos, maxLen);
+            _pos += maxLen;
             return maxLen;
         }
 };
@@ -343,36 +229,49 @@ void webserver_wifi_refresh_callback(void) {
     wifi_refresh_request = NULL;
 }
 
+static void sendCamError(AsyncWebServerRequest *request) {
+    char buf[80];
+    sprintf(buf, "Camera module is not connected or defective. Error Code: 0x%x", cam_error);
+    request->send(503, "text/plain", buf);
+}
+
+// The MJPEG stream is served by the dedicated stream server (camstream.cpp), which
+// handles multiple clients without them throttling each other. Redirect there so
+// existing URLs (http://knomi/cam/stream) keep working.
 void streamJpg(AsyncWebServerRequest *request){
     if (cam_error != ESP_OK) {
-        char buf[70];
-        sprintf(buf, "Camera module is not connected or defective. Error Code: 0x%x", cam_error);
-        request->send(503, "text/plain", buf);
-    } else {
-        AsyncJpegStreamResponse *response = new AsyncJpegStreamResponse(true);
-        if(!response){
-            request->send(501);
-            return;
-        }
-        response->addHeader("Access-Control-Allow-Origin", "*");
-        request->send(response);
+        sendCamError(request);
+        return;
     }
+    String url = "http://" + request->client()->localIP().toString() + ":" + String(CAMSTREAM_PORT) + "/stream";
+    char sep = '?';
+    for (int i = 0; i < request->params(); i++) {
+        AsyncWebParameter *p = request->getParam(i);
+        if (p->isPost() || p->isFile()) continue;
+        url += sep + p->name() + "=" + p->value();
+        sep = '&';
+    }
+    AsyncWebServerResponse *response = request->beginResponse(302);
+    response->addHeader("Location", url);
+    response->addHeader("Access-Control-Allow-Origin", "*");
+    response->addHeader("Cache-Control", "no-cache");
+    request->send(response);
 }
 
 void camframeJpg(AsyncWebServerRequest *request){
     if (cam_error != ESP_OK) {
-        char buf[70];
-        sprintf(buf, "Camera module is not connected or defective. Error Code: 0x%x", cam_error);
-        request->send(503, "text/plain", buf);
-    } else {
-        AsyncJpegStreamResponse *response = new AsyncJpegStreamResponse(false);
-        if(!response){
-            request->send(501);
-            return;
-        }
-        response->addHeader("Access-Control-Allow-Origin", "*");
-        request->send(response);
+        sendCamError(request);
+        return;
     }
+    const camstream_frame_t *frame = camstream_acquire_fresh(200, 2000);
+    if (frame == NULL) {
+        request->send(503, "text/plain", "No camera frame available");
+        return;
+    }
+    SharedFrameResponse *response = new SharedFrameResponse(frame);
+    response->addHeader("Access-Control-Allow-Origin", "*");
+    response->addHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+    request->send(response);
 }
 
 void webserver_setup(void) {

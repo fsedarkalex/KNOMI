@@ -18,6 +18,7 @@ knomi_config_t knomi_config;
 
 void webserver_setup(void);
 void initCamera(void);
+void camstream_begin(void);
 
 static uint16_t knomi_config_require = WEB_POST_NULL;
 
@@ -345,6 +346,7 @@ void wifi_task(void * parameter) {
     WiFi.scanNetworks(true, false, true, 75U);
     webserver_setup();
     initCamera();
+    camstream_begin();
 
     while (1) {
         wifi_scan_refresh();

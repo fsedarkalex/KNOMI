@@ -1,5 +1,6 @@
 #include "esp_camera.h"
 #include "camstate.h"
+#include "camstream.h"
 #include "knomi.h"
 
 esp_err_t cam_error = 0;
@@ -43,7 +44,8 @@ void initCamera(void){
        config.jpeg_quality = 15;
        config.fb_count = 2;
      }
-     // Camera init
+     // Camera init - locked so the capture task never touches a camera being re-initialized
+     camstream_camera_lock();
      esp_camera_deinit();
      esp_err_t err = esp_camera_init(&config);
      if (err != ESP_OK) {
@@ -54,6 +56,7 @@ void initCamera(void){
      } else {
        cam_error = 0;
      }
+     camstream_camera_unlock();
 }
 
 

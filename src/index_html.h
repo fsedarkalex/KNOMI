@@ -514,8 +514,8 @@ text-align: center;">
 
         function updateUrls() {
           var hostname = document.getElementById("hostname").value.toLowerCase();
-          document.getElementById("cam_url_strm").innerHTML="http://" + hostname + ".local/cam/stream";
-          document.getElementById("cam_url_snap").innerHTML="http://" + hostname + ".local/cam/snapshot";
+          document.getElementById("cam_url_strm").innerHTML="http://" + hostname + ".local:8080/stream";
+          document.getElementById("cam_url_snap").innerHTML="http://" + hostname + ".local:8080/snapshot";
         }
 
         setInterval(updateUrls, 2500);
@@ -642,8 +642,8 @@ text-align: center;">
             <table>
               <tbody>
                 <tr><th style="width:33%;">Cam Status: </th><td>$camstate$</td></tr>
-                <tr><th style="width:33%;">Stream URL*: </th><td id="cam_url_strm">http://knomi.local/cam/stream</td></tr>
-                <tr><th style="width:33%;">Snapshot URL*: </th><td id="cam_url_snap">http://knomi.local/cam/snapshot</td></tr>
+                <tr><th style="width:33%;">Stream URL*: </th><td id="cam_url_strm">http://knomi.local:8080/stream</td></tr>
+                <tr><th style="width:33%;">Snapshot URL*: </th><td id="cam_url_snap">http://knomi.local:8080/snapshot</td></tr>
                 <tr><th style="width:33%;">Service: </th><td>MJPEG-Streamer</td></tr>
                 <!--tr><th style="width:33%;">Target FPS: </th><td><i>Recommended max. 25</i></td></tr-->
               </tbody>
