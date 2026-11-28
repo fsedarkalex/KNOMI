@@ -330,7 +330,7 @@ void webserver_setup(void) {
             request->send(200, "text/html", "SSID: " + sta_ssid + "<br>PWD: " + sta_pwd + \
                     "<br>The BTT KNOMI will now attempt to connect to the specified network.<br>If it fails after 15s then this access point will be re-launched and you can connect to it to try again. <br><a href=\"/\">Return to Home Page</a>");
         } else if (post_require & WEB_POST_CAMERA){
-            initCamera();
+            // camera is re-initialized by wifi_config_loop (wifi task), not in the async_tcp task
             request->send(200, "text/html", "Camera configuration has been modified. If there are any issues, please restart knomi. <br><a href=\"/\">Return to Home Page</a>");
         } else if (post_require & WEB_POST_LOCAL_HOSTNAME){
             request->send(200, "text/html", "The hostname needs to be restarted before it takes effect.<br>Please return to the home page and manually restart. <br><a href=\"/\">Return to Home Page</a>");
